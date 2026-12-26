@@ -9,13 +9,21 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { ProgressiveAvatarImage } from "@/components/progressive-avatar-image";
 import { Label } from "@/components/ui/label";
+import { useSecurityStatus } from "@/components/settings/security-status-store";
+import { StepUpDialog } from "@/components/settings/step-up-dialog";
 import type { ManagedAccount } from "./types";
+import { PageHeader, Skeleton } from "@/design-system";
 import {
 	fetchManagedAccount,
 	getManagedAccountAvatarUrl,
 	saveManagedAccount,
 	uploadManagedAccountAvatar,
 } from "./utils";
+
+/** The server stores a blank address as none, so "" and null are the same saved value. */
+function normalizeForwarding(value: string | null | undefined): string | null {
+	return value?.trim() || null;
+}
 
 export default function AccountDetailsPage() {
 	const { t } = useLanguage();
@@ -24,19 +32,33 @@ export default function AccountDetailsPage() {
 	const [saving, setSaving] = useState(false);
 	const [message, setMessage] = useState<string | null>(null);
 	const [avatarVersion, setAvatarVersion] = useState(0);
+	// The address as stored: changing it asks the administrator to confirm it is them.
+	const [savedForwarding, setSavedForwarding] = useState<string | null>(null);
+	const [confirmingForwarding, setConfirmingForwarding] = useState(false);
+	const { status: securityStatus } = useSecurityStatus();
 
 	useEffect(() => {
 		void fetchManagedAccount(id)
-			.then(setAccount)
+			.then((loaded) => {
+				setAccount(loaded);
+				setSavedForwarding(normalizeForwarding(loaded.forwardingEmail));
+			})
 			.catch((error) => setMessage(error instanceof Error ? error.message : t("account.loadFailed")));
 	}, [id, t]);
 
-	async function saveDetails() {
+	function onSave() {
+		if (!account) return;
+		if (account.canForwardEmail && normalizeForwarding(account.forwardingEmail) !== savedForwarding) setConfirmingForwarding(true);
+		else void saveDetails();
+	}
+
+	async function saveDetails(stepUpToken?: string) {
 		if (!account) return;
 		setSaving(true);
 		setMessage(null);
 		try {
-			await saveManagedAccount(account);
+			await saveManagedAccount(account, stepUpToken);
+			setSavedForwarding(normalizeForwarding(account.forwardingEmail));
 			setMessage(t("account.updated"));
 		} catch (error) {
 			setMessage(error instanceof Error ? error.message : t("account.updateFailed"));
@@ -56,14 +78,32 @@ export default function AccountDetailsPage() {
 		}
 	}
 
-	if (!account) return <p className="text-sm text-neutral-500">{message ?? t("account.loadingAccount")}</p>;
+	if (!account) {
+		return (
+			<div className="space-y-6">
+				<PageHeader title={t("account.detailsTitle")} description={t("account.detailsDescription")} />
+				{message ? <p className="text-sm text-neutral-500">{message}</p> : (
+					<section className="space-y-5 rounded-3xl bg-white p-6">
+						<Skeleton className="h-16 w-16 rounded-full" />
+						{(["auth.email", "common.name"] as const).map((label) => (
+							<div key={label} className="space-y-2">
+								<p className="text-sm font-medium">{t(label)}</p>
+								<Skeleton className="h-10 w-full" />
+							</div>
+						))}
+						<div className="flex items-center justify-between gap-4 rounded-2xl border border-neutral-200 bg-neutral-50 p-4">
+							<p className="text-sm font-semibold text-neutral-900">{t("account.enabled")}</p>
+							<Skeleton className="h-6 w-10 rounded-full" />
+						</div>
+					</section>
+				)}
+			</div>
+		);
+	}
 
 	return (
 		<div className="space-y-6">
-			<div>
-				<h1 className="text-2xl md:text-3xl font-medium text-neutral-900">{t("account.detailsTitle")}</h1>
-				<p className="mt-2 text-sm text-neutral-500">{t("account.detailsDescription")}</p>
-			</div>
+			<PageHeader title={t("account.detailsTitle")} description={t("account.detailsDescription")} />
 			<section className="space-y-5 rounded-3xl bg-white p-6">
 				{!account.editable && (
 					<p className="rounded-2xl bg-neutral-50 p-4 text-sm text-neutral-500">
@@ -125,11 +165,25 @@ export default function AccountDetailsPage() {
 					/>
 				</div>
 				{account.editable && (
-					<Button onClick={() => void saveDetails()} disabled={saving || !account.name.trim()}>
+					<Button onClick={onSave} disabled={saving || !account.name.trim()}>
 						{saving ? t("common.saving") : t("account.saveDetails")}
 					</Button>
 				)}
 			</section>
+			<StepUpDialog
+				open={confirmingForwarding}
+				hasPassword={securityStatus?.passwordSet ?? true}
+				hasPasskey={(securityStatus?.passkeys.length ?? 0) > 0}
+				requireSecondFactor={securityStatus?.requireSecondFactor ?? false}
+				totpEnabled={securityStatus?.totpEnabled ?? false}
+				action="admin.forwarding_email"
+				targetUserId={id}
+				onOpenChange={setConfirmingForwarding}
+				onAuthorized={async (token) => {
+					await saveDetails(token);
+					setConfirmingForwarding(false);
+				}}
+			/>
 			{message && <p role="status" className="text-sm text-neutral-500">{message}</p>}
 		</div>
 	);

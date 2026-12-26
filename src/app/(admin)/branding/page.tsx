@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, ExternalLink, ImagePlus, LockKeyhole, Palette } from "@/components/icons";
+import { ImagePlus, LockKeyhole, Palette } from "@/components/icons";
 import { useLanguage } from "@/components/language-provider";
 import { useBranding } from "@/components/branding-provider";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BRANDING_ICON_ACCEPT, saveBranding } from "./utils";
+import { PageHeader } from "@/design-system";
 
 export default function BrandingPage() {
 	const { t } = useLanguage();
@@ -20,18 +21,24 @@ export default function BrandingPage() {
 	const [status, setStatus] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const inputRef = useRef<HTMLInputElement>(null);
+	const previewRef = useRef<string | null>(null);
+	const [syncedAppName, setSyncedAppName] = useState(branding.appName);
 
-	useEffect(() => {
+	// Reset the field whenever the saved name changes.
+	if (syncedAppName !== branding.appName) {
+		setSyncedAppName(branding.appName);
 		setAppName(branding.appName);
-	}, [branding.appName]);
+	}
+
+	// Free the preview's object URL when leaving the page.
+	useEffect(() => () => {
+		if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+	}, []);
 
 	if (!branding.canCustomizeBranding) {
 		return (
 			<div className="space-y-6">
-				<div>
-					<h1 className="text-2xl md:text-3xl font-medium text-neutral-900">{t("branding.title")}</h1>
-					<p className="mt-2 text-sm text-neutral-500">{t("branding.proOnly")}</p>
-				</div>
+				<PageHeader title={t("branding.title")} description={t("branding.proOnly")} />
 				<Card className="rounded-3xl border-0 bg-white p-6">
 					<CardHeader className="py-0">
 						<CardTitle className="flex items-center gap-2"><LockKeyhole className="h-5 w-5" />{t("branding.licenseRequired")}</CardTitle>
@@ -49,8 +56,13 @@ export default function BrandingPage() {
 
 	function pickIcon(file: File | null) {
 		setIcon(file);
-		if (preview) URL.revokeObjectURL(preview);
-		setPreview(file ? URL.createObjectURL(file) : null);
+		setPreviewUrl(file ? URL.createObjectURL(file) : null);
+	}
+
+	function setPreviewUrl(url: string | null) {
+		if (previewRef.current) URL.revokeObjectURL(previewRef.current);
+		previewRef.current = url;
+		setPreview(url);
 	}
 
 	async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -61,6 +73,9 @@ export default function BrandingPage() {
 			await saveBranding(appName.trim(), icon);
 			await branding.refreshBranding();
 			setIcon(null);
+			// Drop the preview and the file input's value so the same file can be chosen again.
+			setPreviewUrl(null);
+			if (inputRef.current) inputRef.current.value = "";
 			setStatus(t("branding.updated"));
 		} catch (error) {
 			setStatus(error instanceof Error ? error.message : t("branding.saveFailed"));
@@ -71,10 +86,7 @@ export default function BrandingPage() {
 
 	return (
 		<div className="space-y-6">
-			<div>
-				<h1 className="text-2xl md:text-3xl font-medium text-neutral-900">{t("branding.title")}</h1>
-				<p className="mt-2 text-sm text-neutral-500">{t("branding.description")}</p>
-			</div>
+			<PageHeader title={t("branding.title")} description={t("branding.description")} />
 			<Card className="rounded-3xl border-0 bg-white p-6">
 				<CardHeader className="py-0">
 					<CardTitle className="flex items-center gap-2"><Palette className="h-5 w-5" />{t("branding.identity")}</CardTitle>

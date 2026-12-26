@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import type { ManagedAccount, ManagedDomain, ManagedMailbox } from "../types";
+import { PageHeader, SkeletonRows } from "@/design-system";
 import {
   addManagedMailbox,
   fetchManagedAccount,
@@ -29,20 +30,27 @@ export default function AccountMailboxesPage() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  async function load() {
-    const [nextAccount, nextMailboxes, nextDomains] = await Promise.all([
+  function fetchAll() {
+    return Promise.all([
       fetchManagedAccount(id),
       fetchManagedMailboxes(id),
       fetchManagedDomains(),
     ]);
+  }
+
+  function applyLoaded([nextAccount, nextMailboxes, nextDomains]: Awaited<ReturnType<typeof fetchAll>>) {
     setAccount(nextAccount);
     setMailboxes(nextMailboxes);
     setDomains(nextDomains);
     setDomainId((current) => current || nextDomains[0]?.id || "");
   }
 
+  async function load() {
+    applyLoaded(await fetchAll());
+  }
+
   useEffect(() => {
-    void load().catch((error) =>
+    void fetchAll().then(applyLoaded).catch((error) =>
       setMessage(
         error instanceof Error ? error.message : t("account.mailboxes.loadFailed"),
       ),
@@ -81,15 +89,11 @@ export default function AccountMailboxesPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-medium text-neutral-900">{t("account.mailboxes.title")}</h1>
-        <p className="mt-2 text-sm text-neutral-500">
-          {t("account.mailboxes.manage", { name: account?.name ?? t("account.password.thisAccount") })}
-        </p>
-      </div>
+      <PageHeader title={t("account.mailboxes.title")} description={t("account.mailboxes.manage", { name: account?.name ?? t("account.password.thisAccount") })} />
       <section className="space-y-4 rounded-3xl bg-white p-6">
         <h2 className="text-base font-semibold text-neutral-900">{t("account.mailboxes.current")}</h2>
         <div className="space-y-2">
+          {!account && !message && <SkeletonRows />}
           {mailboxes.map((mailbox) => (
             <div
               key={mailbox.id}
